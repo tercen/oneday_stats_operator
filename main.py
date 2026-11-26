@@ -10,7 +10,8 @@ Crosstab (the convention of Tercen's Wilcoxon Test operator, so it can replace o
 With a sample type factor, rows of type `sample_label` are the samples, rows of type `healthy_label` the healthy
 controls, and every other type (batch control, reference control) is left out.
 
-One table comes back, joined on (.ri, .ci), one row per cell x test x comparison:
+One table comes back, joined on (.ri, .ci), one row per cell x test x comparison (a design with nothing to compare,
+such as one condition and no healthy controls, gives one test = "none" row per cell, the reason in comparison):
   test (wilcoxon | paired_t | friedman | rm_anova | vs_healthy), comparison, n, n_other, median_diff,
   mean_diff, sd_diff, eta2, statistic, df1, df2, p.value, min_p, p_adjusted, neglog10_p_adjusted, significant
 Each test is Benjamini-Hochberg adjusted across all its rows (every cell and comparison of the step).
@@ -18,7 +19,7 @@ Each test is Benjamini-Hochberg adjusted across all its rows (every cell and com
 import numpy as np
 from tercen.client import context as ctx
 
-from oneday_stats.stats import TESTS, all_tests
+from oneday_stats.stats import NONE_TEST, TESTS, all_tests
 
 tc = ctx.TercenContext()
 
@@ -69,8 +70,9 @@ else:
 
 res = all_tests(samples, reference, healthy, tests, alpha)
 if res.empty:
-    raise ValueError(f"Nothing to test: the samples have one condition ({sorted(set(samples['condition']))}) "
-                     f"and there are no {healthy_label!r} rows to compare them with.")
+    raise ValueError(f"No data to test: no {sample_label!r} or {healthy_label!r} rows in the input.")
+if (res["test"] == NONE_TEST).all():
+    print(f"oneday stats: {res['comparison'].iloc[0]}; one '{NONE_TEST}' row per cell")
 out = res.rename(columns={"p": "p.value", "q": "p_adjusted", "sig": "significant"})
 cell = out.pop("cluster").astype(np.int64)
 out.insert(0, ".ri", (cell // 1_000_000_000).astype(np.int32))

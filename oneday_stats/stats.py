@@ -190,19 +190,41 @@ def vs_healthy(samples: pd.DataFrame, healthy: pd.DataFrame, alpha: float = 0.05
 
 
 TESTS = ("wilcoxon", "paired_t", "friedman", "rm_anova", "vs_healthy")
+NONE_TEST = "none"
 LONG_COLUMNS = ["cluster", "test", "comparison", "n", "n_other", "median_diff", "mean_diff", "sd_diff", "eta2",
                 "statistic", "df1", "df2", "p", "min_p", "q", "sig"]
+
+
+def has_pairs(long: pd.DataFrame) -> bool:
+    """True when at least one subject is measured under two or more conditions: only then is there anything
+    for the paired tests to pair."""
+    return bool((long.groupby("subject")["condition"].nunique() > 1).any()) if len(long) else False
+
+
+def nothing_to_compare(long: pd.DataFrame, healthy: pd.DataFrame | None, why: str) -> pd.DataFrame:
+    """One `none` row per cell, saying why nothing was compared: a design without a comparison (one condition,
+    no healthy controls) is a valid descriptive run, so the step finishes with a table that says so, the way a
+    test below its minimum n keeps its row with a NaN p, rather than failing the workflow."""
+    cells = set(long["cluster"]) | (set(healthy["cluster"]) if healthy is not None else set())
+    n = long.groupby("cluster")["subject"].nunique()
+    out = pd.DataFrame([{"cluster": cl, "test": NONE_TEST, "comparison": why, "n": float(n.get(cl, 0))}
+                        for cl in sorted(cells, key=str)]).reindex(columns=LONG_COLUMNS)
+    out["sig"] = False
+    return out
 
 
 def all_tests(long: pd.DataFrame, reference: str = "", healthy: pd.DataFrame | None = None,
               tests=TESTS, alpha: float = 0.05) -> pd.DataFrame:
     """Every requested test as one long table (LONG_COLUMNS), so the output has the same columns whatever the
     design. `long` holds the samples (cluster, subject, condition, value); `healthy` the healthy controls.
-    The paired tests run only when the samples have more than one condition (then `reference` is required);
-    vs_healthy only when healthy controls are given. BH is applied within each test, across all its rows."""
+    The paired tests run only when the samples have more than one condition and some subject is measured under
+    two of them (then `reference` is required); vs_healthy only when healthy controls are given. When nothing
+    applies, one `none` row per cell says why (see nothing_to_compare). BH is applied within each test, across
+    all its rows."""
     parts = []
     conds = set(long["condition"])
-    paired = len(conds) > 1
+    paired = len(conds) > 1 and has_pairs(long)
+    with_healthy = healthy is not None and len(healthy) > 0
     if paired and not reference and ({"wilcoxon", "paired_t"} & set(tests)):
         raise ValueError(f"Set reference_condition to one of {sorted(conds)}")
     if paired and "wilcoxon" in tests:
@@ -221,11 +243,20 @@ def all_tests(long: pd.DataFrame, reference: str = "", healthy: pd.DataFrame | N
         r = rm_anova(long, alpha)
         parts.append(r.drop(columns=["k_conditions"]).rename(columns={"n_subjects": "n", "F": "statistic"})
                      .assign(test="rm_anova", comparison="across conditions"))
-    if healthy is not None and len(healthy) and "vs_healthy" in tests:
+    if with_healthy and "vs_healthy" in tests:
         r = vs_healthy(long, healthy, alpha)
         parts.append(r.rename(columns={"n_healthy": "n_other", "U": "statistic"}).assign(test="vs_healthy"))
+    parts = [p for p in parts if len(p)]
     if not parts:
-        return pd.DataFrame(columns=LONG_COLUMNS)
+        if not conds:
+            why = "no samples"
+        elif paired or with_healthy:
+            why = "the tests that fit this design are switched off"
+        elif len(conds) > 1:
+            why = "no subject is measured under two conditions and there are no healthy controls"
+        else:
+            why = f"one condition ({next(iter(conds))}) and no healthy controls"
+        return nothing_to_compare(long, healthy, f"nothing to compare: {why}")
     out = pd.concat([p.reindex(columns=LONG_COLUMNS) for p in parts], ignore_index=True)
     out["sig"] = out["sig"].astype(bool)
     return out

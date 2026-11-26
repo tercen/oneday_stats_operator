@@ -175,6 +175,11 @@ def test_all_tests_without_conditions_or_healthy():
     healthy = long_table({("c1", f"h{i}", "baseline"): 0.1 * i for i in range(4)})
     out = all_tests(one_cond, "", healthy)
     assert set(out["test"]) == {"vs_healthy"}                     # no reference needed with one condition
-    assert all_tests(one_cond).empty and list(all_tests(one_cond).columns) == LONG_COLUMNS
+    none = all_tests(one_cond)                                     # descriptive: one 'none' row per cluster
+    assert list(none.columns) == LONG_COLUMNS and set(none["test"]) == {"none"}
+    assert sorted(none["cluster"]) == sorted(set(one_cond["cluster"])) and none["p"].isna().all()
+    assert none["comparison"].iloc[0] == "nothing to compare: one condition (baseline) and no healthy controls"
+    off = all_tests(one_cond, "", healthy, tests=("wilcoxon",))
+    assert set(off["test"]) == {"none"} and "switched off" in off["comparison"].iloc[0]
     with pytest.raises(ValueError, match="reference_condition"):
         all_tests(long_table(design()), "")

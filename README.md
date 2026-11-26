@@ -27,13 +27,16 @@ other type (`batch control`, `reference control`) is left out. Without one, ever
 A subject missing a value for a condition drops out of that pair (missing is "not measured", not zero).
 Paired Wilcoxon and each Mann–Whitney group need 3, paired t 2; Friedman and RM-ANOVA need 3 subjects measured in
 all of ≥ 3 conditions. Below that the row is kept with a NaN p-value. The paired tests run only when the samples
-have more than one condition; the healthy comparison only when healthy controls are present.
+have more than one condition and some subject is measured under two of them; the healthy comparison only when
+healthy controls are present. A design with nothing to compare (one condition and no healthy controls, or different
+subjects under different conditions and no healthy controls) is a valid descriptive run: the step finishes with one
+`test = none` row per cell, the reason in `comparison`, instead of failing.
 
 ## Properties
 
 | name | default | |
 |---|---|---|
-| `reference_condition` | — | required when the samples have more than one condition |
+| `reference_condition` | — | required when some subject is measured under more than one condition |
 | `wilcoxon`, `paired_t`, `friedman`, `rm_anova`, `vs_healthy` | true | which tests to run |
 | `sample_label`, `healthy_label` | `sample`, `healthy control` | sample type values |
 | `alpha` | 0.05 | threshold on the adjusted p-value for `significant` |

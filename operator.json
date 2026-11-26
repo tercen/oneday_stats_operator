@@ -1,6 +1,6 @@
 {
   "name": "oneday stats",
-  "description": "Tests for subjects measured under several conditions in one acquisition, and against healthy controls: paired Wilcoxon signed-rank and paired t of each condition against a reference condition, Friedman and repeated-measures ANOVA across conditions (all paired by subject), and Mann-Whitney U of each condition against the healthy controls; each Benjamini-Hochberg adjusted. One test per row x column cell; colors: condition (and optionally sample type); labels: subject; y: the value (e.g. proportion). One long output table with a 'test' column.",
+  "description": "Tests for subjects measured under several conditions in one acquisition, and against healthy controls: paired Wilcoxon signed-rank and paired t of each condition against a reference condition, Friedman and repeated-measures ANOVA across conditions (all paired by subject), and Mann-Whitney U of each condition against the healthy controls; each Benjamini-Hochberg adjusted. One test per row x column cell; colors: condition (and optionally sample type); labels: subject; y: the value (e.g. proportion). One long output table with a 'test' column; a design with nothing to compare gives one 'none' row per cell.",
   "tags": [
     "statistics",
     "paired",
@@ -23,7 +23,7 @@
       "kind": "StringProperty",
       "name": "reference_condition",
       "defaultValue": "",
-      "description": "Condition every other condition is compared with (e.g. DMSO, BL). Required when the samples have more than one condition."
+      "description": "Condition every other condition is compared with (e.g. DMSO, BL). Required when some subject is measured under more than one condition."
     },
     {
       "kind": "DoubleProperty",

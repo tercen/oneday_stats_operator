@@ -110,10 +110,35 @@ def test_one_condition_against_healthy_needs_no_reference(monkeypatch):
     assert set(out["ds9.test"]) == {"vs_healthy"}
 
 
-def test_nothing_to_test_is_a_clear_error(monkeypatch):
-    qt = crosstab()
-    with pytest.raises(ValueError, match="Nothing to test"):
-        run(StubCtx(qt[qt["s.condition"] == "BL"], {}), monkeypatch)
+def test_one_condition_without_healthy_controls_says_nothing_to_compare(monkeypatch):
+    """Studio 2026-11-26: a Lyme day without its sample sheet (4 samples, all BL, no healthy controls) failed both
+    test steps; a descriptive design now finishes with one 'none' row per cell that says why."""
+    qt = crosstab(batch=1)
+    qt = qt[qt["s.condition"] == "BL"]
+    out = run(StubCtx(qt, {}, colors=("s.condition", "s.sample_type")), monkeypatch)
+    assert len(out) == 6 and set(out["ds9.test"]) == {"none"}                  # one row per (row, column) cell
+    assert set(out["ds9.comparison"]) == {"nothing to compare: one condition (BL) and no healthy controls"}
+    assert (out["ds9.n"] == 4).all() and out["ds9.p.value"].isna().all() and (out["ds9.significant"] == 0).all()
+
+
+def test_conditions_without_pairs_need_no_reference(monkeypatch):
+    """Different subjects under different conditions: nothing to pair, so no reference is asked for; with healthy
+    controls each condition is compared with them."""
+    qt = crosstab(healthy=4)
+    smp = qt["s.sample_type"] == "sample"
+    qt = qt[~smp | ((qt["s.condition"] == "BL") & qt["s.subject"].isin(["p1", "p2"]))
+            | ((qt["s.condition"] == "C2") & qt["s.subject"].isin(["p3", "p4"]))]
+    out = run(StubCtx(qt[qt["s.sample_type"] == "sample"], {}), monkeypatch)
+    monkeypatch.undo()
+    assert set(out["ds9.test"]) == {"none"}
+    assert out["ds9.comparison"].iloc[0].startswith("nothing to compare: no subject is measured under two conditions")
+    out = run(StubCtx(qt, {}, colors=("s.condition", "s.sample_type")), monkeypatch)
+    assert set(out["ds9.test"]) == {"vs_healthy"} and set(out["ds9.comparison"]) == {"BL vs healthy", "C2 vs healthy"}
+
+
+def test_no_data_is_an_error(monkeypatch):
+    with pytest.raises(ValueError, match="No data to test"):
+        run(StubCtx(crosstab().iloc[0:0], {}), monkeypatch)
 
 
 def test_needs_one_label_and_a_recognisable_type_factor(monkeypatch):
