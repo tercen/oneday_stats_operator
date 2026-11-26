@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, ".")
-from oneday_stats.stats import friedman, paired_vs_reference  # noqa: E402
+from oneday_stats.stats import friedman, paired_t_vs_reference, paired_vs_reference, rm_anova  # noqa: E402
 
 ref_dir, stages = sys.argv[1], sys.argv[2]
 sys.path.insert(0, ref_dir)
@@ -47,3 +47,17 @@ ref_f = ref.friedman_across_conditions(freqs, subject_col="Patient", condition_c
 saved_f = pd.read_csv(f"{stages}/08_friedman.csv", dtype={"metacluster": str})
 for label, theirs in [("friedman vs reference functions", ref_f), ("friedman vs notebook output", saved_f)]:
     check(label, ours_f, theirs, ["metacluster"], ["n_subjects", "k_conditions", "chi2", "p", "q"])
+
+ours_t = paired_t_vs_reference(long, "BL").rename(columns={"cluster": "metacluster"})
+ref_t = ref.paired_t_vs_reference(freqs, subject_col="Patient", condition_col="Timepoint", reference="BL")
+check("paired t vs reference functions", ours_t, ref_t, ["metacluster", "comparison"],
+      ["n_pairs", "mean_diff", "sd_diff", "t", "df", "p", "q"])
+
+ours_a = rm_anova(long).rename(columns={"cluster": "metacluster"})
+ref_a = ref.rm_anova_across_conditions(freqs, subject_col="Patient", condition_col="Timepoint")
+check("rm-anova vs reference functions", ours_a, ref_a, ["metacluster"],
+      ["n_subjects", "k_conditions", "F", "df1", "df2", "p", "eta2", "q"])
+check("paired t vs notebook output", ours_t, pd.read_csv(f"{stages}/09_paired_t.csv", dtype={"metacluster": str}),
+      ["metacluster", "comparison"], ["n_pairs", "mean_diff", "sd_diff", "t", "df", "p", "q"])
+check("rm-anova vs notebook output", ours_a, pd.read_csv(f"{stages}/10_rm_anova.csv", dtype={"metacluster": str}),
+      ["metacluster"], ["n_subjects", "k_conditions", "F", "df1", "df2", "p", "eta2", "q"])

@@ -1,11 +1,14 @@
 {
   "name": "oneday stats",
-  "description": "Paired tests for subjects measured under several conditions in one acquisition: paired Wilcoxon signed-rank of each condition against a reference condition, and the Friedman test across all conditions, each Benjamini-Hochberg adjusted. One test per row x column cell; colors: condition; labels: subject (pairing unit); y: the value (e.g. proportion). Same layout as the Wilcoxon Test operator.",
+  "description": "Tests for subjects measured under several conditions in one acquisition, and against healthy controls: paired Wilcoxon signed-rank and paired t of each condition against a reference condition, Friedman and repeated-measures ANOVA across conditions (all paired by subject), and Mann-Whitney U of each condition against the healthy controls; each Benjamini-Hochberg adjusted. One test per row x column cell; colors: condition (and optionally sample type); labels: subject; y: the value (e.g. proportion). One long output table with a 'test' column.",
   "tags": [
     "statistics",
     "paired",
     "wilcoxon",
+    "t-test",
     "friedman",
+    "anova",
+    "mann-whitney",
     "cytometry"
   ],
   "authors": [
@@ -20,24 +23,55 @@
       "kind": "StringProperty",
       "name": "reference_condition",
       "defaultValue": "",
-      "description": "Condition every other condition is compared with (e.g. DMSO, BL). Required for the paired tests."
-    },
-    {
-      "kind": "EnumeratedProperty",
-      "name": "tests",
-      "defaultValue": "paired and friedman",
-      "values": [
-        "paired and friedman",
-        "paired",
-        "friedman"
-      ],
-      "description": "Which tests to run."
+      "description": "Condition every other condition is compared with (e.g. DMSO, BL). Required when the samples have more than one condition."
     },
     {
       "kind": "DoubleProperty",
       "name": "alpha",
       "defaultValue": 0.05,
       "description": "Adjusted p-value below which a row is marked significant."
+    },
+    {
+      "kind": "BooleanProperty",
+      "name": "wilcoxon",
+      "defaultValue": true,
+      "description": "Paired Wilcoxon signed-rank, each condition vs the reference."
+    },
+    {
+      "kind": "BooleanProperty",
+      "name": "paired_t",
+      "defaultValue": true,
+      "description": "Paired Student's t, each condition vs the reference."
+    },
+    {
+      "kind": "BooleanProperty",
+      "name": "friedman",
+      "defaultValue": true,
+      "description": "Friedman across all conditions (subjects measured in every condition)."
+    },
+    {
+      "kind": "BooleanProperty",
+      "name": "rm_anova",
+      "defaultValue": true,
+      "description": "Repeated-measures ANOVA across all conditions (sphericity assumed, uncorrected p)."
+    },
+    {
+      "kind": "BooleanProperty",
+      "name": "vs_healthy",
+      "defaultValue": true,
+      "description": "Mann-Whitney U, each condition's samples vs the healthy controls (needs the sample type factor on colors)."
+    },
+    {
+      "kind": "StringProperty",
+      "name": "sample_label",
+      "defaultValue": "sample",
+      "description": "Sample type value of the study samples."
+    },
+    {
+      "kind": "StringProperty",
+      "name": "healthy_label",
+      "defaultValue": "healthy control",
+      "description": "Sample type value of the healthy controls. Other types (batch control, reference control) are left out."
     }
   ]
 }

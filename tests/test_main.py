@@ -7,11 +7,11 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from oneday_stats.stats import friedman, paired_vs_reference
+from oneday_stats.stats import all_tests
 
 
 class StubCtx:
-    def __init__(self, qt, props, colors=("s.group",), labels=("s.patient_id",)):
+    def __init__(self, qt, props, colors=("s.condition",), labels=("s.subject",)):
         self.qt, self.props = qt, props
         self.colors, self.labels = list(colors), list(labels)
         self.saved = None
@@ -40,60 +40,98 @@ def run(stub, monkeypatch):
     return stub.saved
 
 
-def crosstab(seed=3, n_ri=3, n_ci=2):
+def crosstab(seed=3, n_ri=3, n_ci=2, healthy=0, batch=0):
     rng = np.random.default_rng(seed)
     rows = []
     for ri in range(n_ri):
         for ci in range(n_ci):
             for s in ["p1", "p2", "p3", "p4"]:
                 for c in ["BL", "C2", "12M"]:
-                    rows.append({".ri": ri, ".ci": ci, ".y": rng.uniform(), "s.group": c, "s.patient_id": s})
+                    rows.append({".ri": ri, ".ci": ci, ".y": rng.uniform(), "s.condition": c, "s.subject": s,
+                                 "s.sample_type": "sample"})
+            for i in range(healthy):
+                rows.append({".ri": ri, ".ci": ci, ".y": rng.uniform(), "s.condition": "healthy",
+                             "s.subject": f"h{i}", "s.sample_type": "healthy control"})
+            for i in range(batch):
+                rows.append({".ri": ri, ".ci": ci, ".y": 100.0, "s.condition": "BL", "s.subject": "Leuk-016",
+                             "s.sample_type": "batch control"})
     return pd.DataFrame(rows)
 
 
-def test_one_test_per_cell_and_tables_match_the_stats(monkeypatch):
+def long_of(qt):
+    return qt.rename(columns={".y": "value", "s.condition": "condition", "s.subject": "subject"}).assign(
+        cluster=lambda d: d[".ri"].astype(np.int64) * 1_000_000_000 + d[".ci"])
+
+
+def test_one_table_one_row_per_cell_test_and_comparison(monkeypatch):
     qt = crosstab()
-    paired, fr = run(StubCtx(qt, {"reference_condition": "BL"}), monkeypatch)
-    assert len(paired) == 3 * 2 * 2 and len(fr) == 3 * 2  # cells x comparisons; cells
-    assert set(map(tuple, paired[[".ri", ".ci"]].drop_duplicates().to_numpy())) == {(r, c) for r in range(3) for c in range(2)}
-    assert paired[".ri"].dtype == np.int32 and paired[".ci"].dtype == np.int32
-    # cell (2, 1) against the stats module directly
-    cell = qt[(qt[".ri"] == 2) & (qt[".ci"] == 1)].rename(
-        columns={".y": "value", "s.group": "condition", "s.patient_id": "subject"}).assign(cluster="x")
-    ref = paired_vs_reference(cell[["cluster", "subject", "condition", "value"]], "BL")
-    got = paired[(paired[".ri"] == 2) & (paired[".ci"] == 1)].sort_values("ds9.comparison")
-    assert np.allclose(got["ds9.statistic"].to_numpy(), ref.sort_values("comparison")["W"].to_numpy())
-    assert {"ds9.p.value", "ds9.p_adjusted", "ds9.neglog10_p_adjusted", "ds9.significant", "ds9.n_pairs"} <= set(paired.columns)
-    assert {"ds9.n_subjects", "ds9.k_conditions", "ds9.statistic"} <= set(fr.columns)
-    # BH is across the whole step, not per cell
-    fam = paired_vs_reference(qt.rename(columns={".y": "value", "s.group": "condition", "s.patient_id": "subject"})
-                              .assign(cluster=lambda d: d[".ri"] * 10 + d[".ci"])[["cluster", "subject", "condition", "value"]], "BL")
-    assert np.allclose(np.sort(paired["ds9.p_adjusted"]), np.sort(fam["q"]))
+    out = run(StubCtx(qt, {"reference_condition": "BL"}), monkeypatch)
+    assert isinstance(out, pd.DataFrame)
+    assert out.groupby("ds9.test").size().to_dict() == {"wilcoxon": 12, "paired_t": 12, "friedman": 6, "rm_anova": 6}
+    assert out[".ri"].dtype == np.int32 and out[".ci"].dtype == np.int32
+    assert {"ds9.p.value", "ds9.p_adjusted", "ds9.neglog10_p_adjusted", "ds9.significant", "ds9.statistic",
+            "ds9.min_p", "ds9.comparison", "ds9.n"} <= set(out.columns)
+    ref = all_tests(long_of(qt)[["cluster", "subject", "condition", "value"]], "BL")
+    got = out[out["ds9.test"] == "wilcoxon"].sort_values([".ri", ".ci", "ds9.comparison"])
+    exp = ref[ref["test"] == "wilcoxon"].sort_values(["cluster", "comparison"])
+    assert np.allclose(got["ds9.statistic"], exp["statistic"]) and np.allclose(got["ds9.p_adjusted"], exp["q"])
 
 
-def test_reference_is_required_for_paired(monkeypatch):
+def test_sample_type_on_colors_adds_vs_healthy_and_drops_batch_controls(monkeypatch):
+    qt = crosstab(healthy=4, batch=1)
+    for colors in [("s.condition", "s.sample_type"), ("s.sample_type", "s.condition")]:
+        out = run(StubCtx(qt, {"reference_condition": "BL"}, colors=colors), monkeypatch)
+        monkeypatch.undo()
+        assert out.groupby("ds9.test").size()["vs_healthy"] == 6 * 3
+        assert (out["ds9.n"][out["ds9.test"] == "wilcoxon"] == 4).all()      # the batch control is not a pair
+        vh = out[out["ds9.test"] == "vs_healthy"]
+        assert (vh["ds9.n_other"] == 4).all() and (vh["ds9.n"] == 4).all()
+
+
+def test_switching_tests_off(monkeypatch):
+    out = run(StubCtx(crosstab(), {"reference_condition": "BL", "paired_t": "false", "rm_anova": "false"}), monkeypatch)
+    assert set(out["ds9.test"]) == {"wilcoxon", "friedman"}
+
+
+def test_reference_is_required_with_several_conditions(monkeypatch):
     with pytest.raises(ValueError, match="reference_condition"):
         run(StubCtx(crosstab(), {}), monkeypatch)
 
 
-def test_friedman_only_needs_no_reference(monkeypatch):
-    out = run(StubCtx(crosstab(), {"tests": "friedman"}), monkeypatch)
-    assert isinstance(out, pd.DataFrame) and len(out) == 6
+def test_omnibus_only_needs_no_reference(monkeypatch):
+    out = run(StubCtx(crosstab(), {"wilcoxon": "false", "paired_t": "false"}), monkeypatch)
+    assert set(out["ds9.test"]) == {"friedman", "rm_anova"}
 
 
-def test_needs_one_color_and_one_label(monkeypatch):
-    with pytest.raises(ValueError, match="colors"):
+def test_one_condition_against_healthy_needs_no_reference(monkeypatch):
+    qt = crosstab(healthy=4)
+    qt = qt[(qt["s.condition"] == "BL") | (qt["s.sample_type"] == "healthy control")]
+    out = run(StubCtx(qt, {}, colors=("s.condition", "s.sample_type")), monkeypatch)
+    assert set(out["ds9.test"]) == {"vs_healthy"}
+
+
+def test_nothing_to_test_is_a_clear_error(monkeypatch):
+    qt = crosstab()
+    with pytest.raises(ValueError, match="Nothing to test"):
+        run(StubCtx(qt[qt["s.condition"] == "BL"], {}), monkeypatch)
+
+
+def test_needs_one_label_and_a_recognisable_type_factor(monkeypatch):
+    with pytest.raises(ValueError, match="labels"):
         run(StubCtx(crosstab(), {"reference_condition": "BL"}, labels=()), monkeypatch)
+    monkeypatch.undo()
+    with pytest.raises(ValueError, match="sample type"):
+        run(StubCtx(crosstab(), {"reference_condition": "BL"}, colors=("s.condition", "s.subject")), monkeypatch)
 
 
-def test_tables_serialise_with_the_real_client(monkeypatch):
+def test_table_serialises_with_the_real_client(monkeypatch):
     """Regression: pandas 3 string columns broke TSON encoding on Studio (TsonError: Unknown object type)."""
     tsu = pytest.importorskip("tercen.util.helper_functions")
     from tercen.http.HttpClientService import encodeTSON
     from tercen.model.impl import OperatorResult
-    stub = StubCtx(crosstab(), {"reference_condition": "BL"})
-    tables = run(stub, monkeypatch)
+    out = run(StubCtx(crosstab(healthy=3), {"reference_condition": "BL"}, colors=("s.condition", "s.sample_type")),
+              monkeypatch)
     monkeypatch.undo()
     r = OperatorResult()
-    r.tables = [tsu.dataframe_to_table(t)[0] for t in tables]
+    r.tables = [tsu.dataframe_to_table(out)[0]]
     assert len(encodeTSON(r.toJson())) > 0
