@@ -142,8 +142,9 @@ def test_no_cells_saves_an_empty_table_with_the_usual_columns(monkeypatch):
     monkeypatch.undo()
     out = run(StubCtx(crosstab().iloc[0:0], {}, colors=("s.condition", "s.sample_type")), monkeypatch)
     assert isinstance(out, pd.DataFrame) and len(out) == 0
-    assert list(out.columns) == list(full.columns)
-    assert out[".ri"].dtype == np.int32 and out["ds9.p.value"].dtype == float
+    assert list(out.columns) == [c for c in full.columns if c not in ("ds9.test", "ds9.comparison")], \
+        "the client cannot encode an empty text column: numeric columns only"
+    assert out[".ri"].dtype == np.int32 and all(out[c].dtype == float for c in out.columns if c.startswith("ds9."))
 
 
 def test_rows_but_no_sample_or_healthy_rows_is_still_an_error(monkeypatch):

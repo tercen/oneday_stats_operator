@@ -100,4 +100,8 @@ for c in out.columns:
         out[c] = out[c].astype(str).astype(object)
     elif c not in (".ri", ".ci"):
         out[c] = out[c].astype(float)
+if len(out) == 0:
+    # the Python client cannot encode an empty text column (it reads the first value to type it): an empty
+    # result is saved with its numeric columns only
+    out = out.drop(columns=["test", "comparison"])
 tc.save(tc.add_namespace(out))
