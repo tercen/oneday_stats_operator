@@ -17,9 +17,10 @@ such as one condition and no healthy controls, gives one test = "none" row per c
 Each test is Benjamini-Hochberg adjusted across all its rows (every cell and comparison of the step).
 """
 import numpy as np
+import pandas as pd
 from tercen.client import context as ctx
 
-from oneday_stats.stats import NONE_TEST, TESTS, all_tests
+from oneday_stats.stats import LONG_COLUMNS, NONE_TEST, TESTS, all_tests
 
 tc = ctx.TercenContext()
 
@@ -46,32 +47,46 @@ sample_label = prop("sample_label", "sample")
 healthy_label = prop("healthy_label", "healthy control")
 tests = [t for t in TESTS if flag(t)]
 
+def tests_of(df):
+    """The tests of a non-empty crosstab (the original glue)."""
+    type_f = None
+    if len(tc.colors) == 2:
+        held = {f: set(df[f].astype(str)) for f in tc.colors}
+        typed = [f for f in tc.colors if held[f] & {sample_label, healthy_label}]
+        if len(typed) != 1:
+            raise ValueError(f"With two color factors, exactly one must be the sample type, holding "
+                             f"{sample_label!r} and/or {healthy_label!r}; found {held}")
+        type_f = typed[0]
+    condition_f = [f for f in tc.colors if f != type_f][0]
+
+    df = df.rename(columns={".y": "value", condition_f: "condition", subject_f: "subject"})
+    df["condition"] = df["condition"].astype(str)
+    df["subject"] = df["subject"].astype(str)
+    df["cluster"] = df[".ri"].astype(np.int64) * 1_000_000_000 + df[".ci"].astype(np.int64)  # one unit per cell
+    cols = ["cluster", "subject", "condition", "value"]
+    if type_f is None:
+        samples, healthy = df[cols], None
+    else:
+        kind = df[type_f].astype(str)
+        samples, healthy = df.loc[kind == sample_label, cols], df.loc[kind == healthy_label, cols]
+
+    res = all_tests(samples, reference, healthy, tests, alpha)
+    if res.empty:
+        raise ValueError(f"No data to test: no {sample_label!r} or {healthy_label!r} rows in the input.")
+    return res
+
+
 df = tc.select([".ri", ".ci", ".y", *tc.colors, subject_f], df_lib="pandas")
-type_f = None
-if len(tc.colors) == 2:
-    held = {f: set(df[f].astype(str)) for f in tc.colors}
-    typed = [f for f in tc.colors if held[f] & {sample_label, healthy_label}]
-    if len(typed) != 1:
-        raise ValueError(f"With two color factors, exactly one must be the sample type, holding "
-                         f"{sample_label!r} and/or {healthy_label!r}; found {held}")
-    type_f = typed[0]
-condition_f = [f for f in tc.colors if f != type_f][0]
-
-df = df.rename(columns={".y": "value", condition_f: "condition", subject_f: "subject"})
-df["condition"] = df["condition"].astype(str)
-df["subject"] = df["subject"].astype(str)
-df["cluster"] = df[".ri"].astype(np.int64) * 1_000_000_000 + df[".ci"].astype(np.int64)  # one unit per cell
-cols = ["cluster", "subject", "condition", "value"]
-if type_f is None:
-    samples, healthy = df[cols], None
+if df.empty:
+    # No cells at all, e.g. a panel with no state markers leaves the state tests nothing to test: the step
+    # finishes with an empty table of the usual columns instead of failing the workflow.
+    print("oneday stats: the input is empty (no cells): nothing to test, saving an empty table")
+    res = pd.DataFrame({c: pd.Series(dtype=bool if c == "sig" else (object if c in ("test", "comparison") else float))
+                        for c in LONG_COLUMNS})
+    res["cluster"] = res["cluster"].astype(np.int64)
 else:
-    kind = df[type_f].astype(str)
-    samples, healthy = df.loc[kind == sample_label, cols], df.loc[kind == healthy_label, cols]
-
-res = all_tests(samples, reference, healthy, tests, alpha)
-if res.empty:
-    raise ValueError(f"No data to test: no {sample_label!r} or {healthy_label!r} rows in the input.")
-if (res["test"] == NONE_TEST).all():
+    res = tests_of(df)
+if len(res) and (res["test"] == NONE_TEST).all():
     print(f"oneday stats: {res['comparison'].iloc[0]}; one '{NONE_TEST}' row per cell")
 out = res.rename(columns={"p": "p.value", "q": "p_adjusted", "sig": "significant"})
 cell = out.pop("cluster").astype(np.int64)

@@ -136,9 +136,21 @@ def test_conditions_without_pairs_need_no_reference(monkeypatch):
     assert set(out["ds9.test"]) == {"vs_healthy"} and set(out["ds9.comparison"]) == {"BL vs healthy", "C2 vs healthy"}
 
 
-def test_no_data_is_an_error(monkeypatch):
-    with pytest.raises(ValueError, match="No data to test"):
-        run(StubCtx(crosstab().iloc[0:0], {}), monkeypatch)
+def test_no_cells_saves_an_empty_table_with_the_usual_columns(monkeypatch):
+    # a panel with no state markers: the state tests get no cells and must not fail the workflow
+    full = run(StubCtx(crosstab(), {"reference_condition": "BL"}), monkeypatch)
+    monkeypatch.undo()
+    out = run(StubCtx(crosstab().iloc[0:0], {}, colors=("s.condition", "s.sample_type")), monkeypatch)
+    assert isinstance(out, pd.DataFrame) and len(out) == 0
+    assert list(out.columns) == list(full.columns)
+    assert out[".ri"].dtype == np.int32 and out["ds9.p.value"].dtype == float
+
+
+def test_rows_but_no_sample_or_healthy_rows_is_still_an_error(monkeypatch):
+    qt = crosstab(batch=2)
+    with pytest.raises(ValueError, match="sample type"):
+        run(StubCtx(qt[qt["s.sample_type"] == "batch control"], {}, colors=("s.condition", "s.sample_type")),
+            monkeypatch)
 
 
 def test_needs_one_label_and_a_recognisable_type_factor(monkeypatch):
