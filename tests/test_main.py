@@ -136,15 +136,15 @@ def test_conditions_without_pairs_need_no_reference(monkeypatch):
     assert set(out["ds9.test"]) == {"vs_healthy"} and set(out["ds9.comparison"]) == {"BL vs healthy", "C2 vs healthy"}
 
 
-def test_no_cells_saves_an_empty_table_with_the_usual_columns(monkeypatch):
-    # a panel with no state markers: the state tests get no cells and must not fail the workflow
+def test_no_cells_saves_one_none_row_saying_why(monkeypatch):
+    # a panel with no state markers: the state tests get no cells and must not fail the workflow; the Python
+    # client cannot send a zero-row table, so the result is one 'none' row
     full = run(StubCtx(crosstab(), {"reference_condition": "BL"}), monkeypatch)
     monkeypatch.undo()
     out = run(StubCtx(crosstab().iloc[0:0], {}, colors=("s.condition", "s.sample_type")), monkeypatch)
-    assert isinstance(out, pd.DataFrame) and len(out) == 0
-    assert list(out.columns) == [c for c in full.columns if c not in ("ds9.test", "ds9.comparison")], \
-        "the client cannot encode an empty text column: numeric columns only"
-    assert out[".ri"].dtype == np.int32 and all(out[c].dtype == float for c in out.columns if c.startswith("ds9."))
+    assert len(out) == 1 and list(out.columns) == list(full.columns)
+    assert out["ds9.test"].iloc[0] == "none" and out["ds9.comparison"].iloc[0].startswith("nothing to test: no cells")
+    assert out[".ri"].dtype == np.int32 and out["ds9.p.value"].isna().all()
 
 
 def test_rows_but_no_sample_or_healthy_rows_is_still_an_error(monkeypatch):

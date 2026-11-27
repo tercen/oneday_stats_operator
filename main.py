@@ -22,6 +22,8 @@ from tercen.client import context as ctx
 
 from oneday_stats.stats import LONG_COLUMNS, NONE_TEST, TESTS, all_tests
 
+EMPTY_INPUT = "nothing to test: no cells in the input (e.g. no state markers in the panel)"
+
 tc = ctx.TercenContext()
 
 
@@ -80,10 +82,12 @@ df = tc.select([".ri", ".ci", ".y", *tc.colors, subject_f], df_lib="pandas")
 if df.empty:
     # No cells at all, e.g. a panel with no state markers leaves the state tests nothing to test: the step
     # finishes with an empty table of the usual columns instead of failing the workflow.
-    print("oneday stats: the input is empty (no cells): nothing to test, saving an empty table")
-    res = pd.DataFrame({c: pd.Series(dtype=bool if c == "sig" else (object if c in ("test", "comparison") else float))
-                        for c in LONG_COLUMNS})
+    # The Python client cannot send a zero-row table (it types each column from its first value), so the result
+    # is one 'none' row on cell 0 saying why, like a design with nothing to compare.
+    print("oneday stats: the input is empty (no cells): nothing to test, saving one 'none' row")
+    res = pd.DataFrame([{"cluster": 0, "test": NONE_TEST, "comparison": EMPTY_INPUT, "n": 0.0}]).reindex(columns=LONG_COLUMNS)
     res["cluster"] = res["cluster"].astype(np.int64)
+    res["sig"] = False
 else:
     res = tests_of(df)
 if len(res) and (res["test"] == NONE_TEST).all():
@@ -100,8 +104,4 @@ for c in out.columns:
         out[c] = out[c].astype(str).astype(object)
     elif c not in (".ri", ".ci"):
         out[c] = out[c].astype(float)
-if len(out) == 0:
-    # the Python client cannot encode an empty text column (it reads the first value to type it): an empty
-    # result is saved with its numeric columns only
-    out = out.drop(columns=["test", "comparison"])
 tc.save(tc.add_namespace(out))
